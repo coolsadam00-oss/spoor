@@ -2,6 +2,7 @@
 
 Android-app die met GPS je verplaatsingen volgt, het vervoersmiddel herkent en de CO₂ berekent.
 Gemaakt om aan te passen. **Made by Adam Studio, directed by Adam Cools.**
+Sponsored by Adam Studio and the Leaf AI team.
 
 ## [⬇ Download de APK](../../releases/latest)
 
