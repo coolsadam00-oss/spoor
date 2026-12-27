@@ -1,0 +1,14 @@
+{
+  "appId": "com.example.co2tracker",
+  "appName": "CO2 Tracker",
+  "webDir": "www",
+  "android": {
+    "useLegacyBridge": true,
+    "backgroundColor": "#f7f6f2"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}
