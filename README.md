@@ -3,6 +3,13 @@
 Android-app die met GPS je verplaatsingen volgt, het vervoersmiddel herkent en de CO₂ berekent.
 Gemaakt om aan te passen. **Made by Adam Studio, directed by Adam Cools.**
 
+## [⬇ Download de APK](../../releases/latest)
+
+- CO₂ per rit, dag en vervoersmiddel, met een dagboek op de kaart
+- Alles blijft op de telefoon; login is optioneel met je eigen database
+- Naam, kleuren en functies aanpassen in één bestand: `app.config.json`
+- Vrij te gebruiken en verkopen, zolang de credits blijven staan
+
 ## Snel starten
 Nodig: Node 24+. Voor de APK ook JDK 21 en Android SDK 37.
 

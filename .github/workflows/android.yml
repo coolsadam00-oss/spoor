@@ -29,9 +29,9 @@ jobs:
       - name: Publish APK as a release file
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk app-${{ github.run_number }}.apk
-          gh release create "build-${{ github.run_number }}" "app-${{ github.run_number }}.apk" \
-            --title "App build ${{ github.run_number }}" --notes "Debug APK built from ${{ github.sha }}" --prerelease
+          cp android/app/build/outputs/apk/debug/app-debug.apk CO2-Tracker.apk
+          gh release create "build-${{ github.run_number }}" CO2-Tracker.apk \
+            --title "CO2 Tracker (build ${{ github.run_number }})" --notes "Test-APK voor Android. Download CO2-Tracker.apk hieronder. Made by Adam Studio, directed by Adam Cools." --latest
 
       # Release bundle for Google Play: add repository secrets
       # KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
