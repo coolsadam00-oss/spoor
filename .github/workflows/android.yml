@@ -1,0 +1,56 @@
+name: Build Android
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Android SDK (preinstalled on the runner)
+        run: |
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0" > /dev/null || true
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync android
+      - name: Debug APK (install directly on a phone)
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - name: Publish APK as a release file
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk app-${{ github.run_number }}.apk
+          gh release create "build-${{ github.run_number }}" "app-${{ github.run_number }}.apk" \
+            --title "App build ${{ github.run_number }}" --notes "Debug APK built from ${{ github.sha }}" --prerelease
+
+      # Release bundle for Google Play: add repository secrets
+      # KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
+      - name: Signed release bundle (.aab)
+        if: ${{ env.KS != '' }}
+        env:
+          KS: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        working-directory: android
+        run: |
+          echo "$KS" | base64 -d > app/release.jks
+          ./gradlew bundleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file=$PWD/app/release.jks \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+      - name: Attach signed bundle to the release
+        if: ${{ hashFiles('android/app/build/outputs/bundle/release/*.aab') != '' }}
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release upload "build-${{ github.run_number }}" android/app/build/outputs/bundle/release/*.aab

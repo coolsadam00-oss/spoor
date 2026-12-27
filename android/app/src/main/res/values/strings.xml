@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CO2 Tracker</string>
+    <string name="title_activity_main">CO2 Tracker</string>
+    <string name="package_name">com.example.co2tracker</string>
+    <string name="custom_url_scheme">com.example.co2tracker</string>
+    <string name="capacitor_background_geolocation_notification_channel_name">Trip recording</string>
+    <string name="capacitor_background_geolocation_notification_icon">drawable/ic_tracking</string>
+    <string name="capacitor_background_geolocation_notification_color">#1f8a4c</string>
+</resources>
