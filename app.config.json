@@ -4,13 +4,34 @@
   "version": "1.0.0",
   "versionCode": 1,
   "accentColor": "#1f8a4c",
+  "apiUrl": "",
   "theme": "transit",
-  "mapStart": { "lat": 50.8503, "lon": 4.3517 },
+  "mapStart": {
+    "lat": 50.8503,
+    "lon": 4.3517
+  },
   "offsetPricePerTonne": 30,
-  "features": { "navigate": false, "food": false, "courier": false, "score": false },
+  "features": {
+    "navigate": false,
+    "food": false,
+    "courier": false,
+    "score": false
+  },
+  "extras": [],
   "emissionFactors": {
-    "walk": 0, "bike": 0, "ebike": 0.006, "escooter": 0.035,
-    "bus": 0.108, "tram": 0.029, "metro": 0.028, "train": 0.035,
-    "car": 0.165, "carpool": 0.083, "ev": 0.047, "motorbike": 0.114, "plane": 0.273
-  }
+    "walk": 0,
+    "bike": 0,
+    "ebike": 0.006,
+    "escooter": 0.035,
+    "bus": 0.108,
+    "tram": 0.029,
+    "metro": 0.028,
+    "train": 0.035,
+    "car": 0.165,
+    "carpool": 0.083,
+    "ev": 0.047,
+    "motorbike": 0.114,
+    "plane": 0.273
+  },
+  "downloadUrl": "app.apk"
 }

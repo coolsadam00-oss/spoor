@@ -3,10 +3,13 @@ import L from 'leaflet';
 import * as S from './store.js';
 import * as E from './engine.js';
 import * as T from './tracker.js';
+import * as Api from './api.js';
 import * as Nav from './nav.js';
 import * as Food from './food.js';
 import * as Score from './score.js';
 import config from './config.js';
+import * as Extras from './extras/index.js';
+import { creditsCard } from './credits.js';
 import { maplibreGL } from '@maplibre/maplibre-gl-leaflet';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { MODES, ACTIVITIES } from './detect.js';
@@ -18,7 +21,7 @@ import { icon, logo } from './icons.js';
 // ---------------------------------------------------------------- state
 const DEF = {
   skin: config.theme, factors: { ...DEFAULT_FACTORS }, carType: 'petrol', occupancy: 1, offsetPrice: config.offsetPricePerTonne,
-  distanceFilter: 15, onboarded: false, demo: false, tracking: false,
+  autoSync: true, distanceFilter: 15, onboarded: false, demo: false, tracking: false,
 };
 const F = config.features;
 const CAR = { petrol: DEFAULT_FACTORS.car, diesel: 0.170, hybrid: 0.120, phev: 0.093, electric: 0.047 };
@@ -395,12 +398,18 @@ async function footprint() {
     <div class="card">${tips(cur, s).map(t => `<div class="tip"><span class="ic">${icon(t.icon === 'leaf' ? 'leaf' : t.icon === 'route' ? 'route' : MODES[t.icon]?.icon || 'tip')}</span><div><b>${esc(t.title)}</b><p>${esc(t.body)}</p>${t.kg >= 0.05 ? `<span class="save">Save up to ${fmt(t.kg)} per ${P === 7 ? 'week' : 'month'}</span>` : ''}</div></div>`).join('')}</div>
     <p class="note">Factors in kg CO₂e per passenger-km, based on UK DESNZ conversion factors; adjust them under You. Car figures use your car type and usual occupancy.</p>`;
   $('#per').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { st.period = +b.dataset.p; footprint(); } };
+  await Extras.mount('footprint', v, await extraCtx(footprint));
+}
+
+async function extraCtx(refresh) {
+  const trips = (await S.all('episodes')).filter(e => e.kind === 'trip');
+  return { store: S, trips, co2: t => tripCO2(t, settings()), copy: T.copyText, toast, refresh };
 }
 
 // ---------------------------------------------------------------- you / settings
 async function you() {
   const v = $('#view'), s = st.set;
-  const [nPts, nEps, places] = await Promise.all([S.count('points'), S.count('episodes'), S.all('places')]);
+  const [pend, nPts, nEps, places, lastSync] = await Promise.all([pendingCounts(), S.count('points'), S.count('episodes'), S.all('places'), S.get('lastSync')]);
   v.innerHTML = `
     <div class="card"><div class="toggle"><span>Record my trips automatically</span><input type="checkbox" class="switch" id="tr" ${st.tracking ? 'checked' : ''} aria-label="Record trips"></div>
       <div class="stat"><span>Source</span><span>${T.isNative() ? 'Phone GPS (background service)' : 'Browser location'}</span></div>
@@ -409,8 +418,17 @@ async function you() {
       <label class="f">Battery vs detail<select id="df">${[[10, 'Most detail (10 m)'], [15, 'Balanced (15 m)'], [30, 'Battery saver (30 m)']].map(([x, l]) => `<option value="${x}" ${s.distanceFilter == x ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       ${T.isNative() ? `<button class="btn" id="perm" style="width:100%">${icon('shield')}Location permission settings</button>` : ''}
     </div>
+    ${Api.enabled() ? `<h2>Account</h2>${accountCard()}` : ''}
     <h2>About you</h2>
     <div class="card">${profileFields(st.profile)}<button class="btn ink" id="saveprof" style="width:100%;margin-top:8px">${icon('check')}Save profile</button><div class="msg" id="pmsg" role="status"></div></div>
+    ${Api.enabled() ? `<h2>Cloud sync</h2>
+    <div class="card">
+      <div class="toggle"><span>Sync automatically</span><input type="checkbox" class="switch" id="as" ${s.autoSync ? 'checked' : ''}></div>
+      <div class="stat"><span>Waiting to upload</span><span>${pend.episodes} episodes · ${pend.edits} edits · ${pend.points.toLocaleString()} points</span></div>
+      <div class="stat"><span>Last sync</span><span>${lastSync ? new Date(lastSync).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'never'}</span></div>
+      <button class="btn pri" id="sync" style="width:100%;margin-top:10px" ${Api.loggedIn() ? '' : 'disabled'}>${icon('sync')}${Api.loggedIn() ? 'Sync now' : 'Log in to sync'}</button>
+      <div class="msg" id="smsg" role="status"></div>
+    </div>` : ''}
     <h2>Theme</h2>
     <div class="card"><div class="skins">${SKINS.map(([k, l, bg, ac, ink]) => `<button class="skin" data-skin="${k}" aria-pressed="${s.skin === k}"><span class="sw" style="background:${bg}"><i style="top:18px;background:${ac}"></i><i style="top:34px;right:46px;background:${ink}"></i><i style="top:46px;right:60px;background:var(--train)"></i></span><b>${l}</b></button>`).join('')}</div></div>
     <h2>Your car</h2>
@@ -429,17 +447,28 @@ async function you() {
       <div class="stat"><span>Stops and trips</span><span>${nEps}</span></div>
       <div class="row2" style="margin-top:10px"><button class="btn" id="exp">${icon('copy')}Copy as JSON</button><button class="btn" id="rep">${icon('sync')}Re-detect all</button></div>
       <div class="row2" style="margin-top:8px"><button class="btn" id="demo">${icon('spark')}Load sample week</button><button class="btn danger" id="wipe">${icon('trash')}Delete all data</button></div>
+      ${Api.loggedIn() ? `<button class="btn danger" id="wipesrv" style="width:100%;margin-top:8px">${icon('trash')}Delete my account and server data</button>` : ''}
       <div class="msg" id="dmsg" role="status"></div>
     </div>
-    <p class="note">${esc(config.name)} stores your location history on this phone only. Map data © OpenStreetMap contributors.</p>`;
+    <p class="note">${esc(config.name)} stores your location history on this phone${Api.enabled() ? ' and, when you are logged in, on the server' : ' only'}. Map data © OpenStreetMap contributors.</p>`;
 
+  v.insertAdjacentHTML('beforeend', creditsCard());
+  await Extras.mount('you', v, await extraCtx(you));
   $('#tr').onchange = async e => { e.target.checked ? await startTracking() : await stopTracking(); you(); shellPill(); };
   $('#df').onchange = async e => { await saveSet({ distanceFilter: +e.target.value }); if (st.tracking) { await stopTracking(); await startTracking(); } };
   if ($('#perm')) $('#perm').onclick = () => T.openSettings();
+  bindAccount(v, you);
   bindProfile(v);
     $('#saveprof').onclick = async () => {
     st.profile = readProfile(v); await S.set('profile', st.profile); applyProfile();
-    $('#pmsg').textContent = 'Saved';
+    try { await Api.updateProfile(st.profile); $('#pmsg').textContent = 'Saved'; } catch (e) { $('#pmsg').textContent = 'Saved on this phone (' + e.message + ')'; }
+  };
+  if ($('#as')) $('#as').onchange = e => saveSet({ autoSync: e.target.checked });
+  if ($('#sync')) $('#sync').onclick = async () => {
+    const m = $('#smsg'); m.className = 'msg'; m.textContent = 'Syncing…';
+    if (st.set.demo) { m.className = 'msg err'; m.textContent = 'The sample week is not uploaded. Start recording to sync your own trips.'; return; }
+    try { const r = await Api.sync(t => tripCO2(t, settings()) * 1000); m.textContent = `Uploaded ${r.episodes} trips and stops, ${r.edits} edits, ${r.points} GPS points.`; setTimeout(you, 1500); }
+    catch (err) { m.className = 'msg err'; m.textContent = err.message; }
   };
   v.querySelectorAll('[data-skin]').forEach(b => b.onclick = async () => { await saveSet({ skin: b.dataset.skin }); render(); });
   $('#ct').onchange = e => saveSet({ carType: e.target.value });
@@ -454,6 +483,11 @@ async function you() {
     catch { $('#dmsg').textContent = 'Clipboard not available here.'; }
   };
   $('#rep').onclick = async () => { $('#dmsg').textContent = 'Re-detecting…'; await E.reprocess(-Infinity); $('#dmsg').textContent = 'Done. Your edits were kept.'; };
+  if ($('#wipesrv')) $('#wipesrv').onclick = async e => {
+    const b = e.currentTarget;
+    if (!b.dataset.armed) { b.dataset.armed = 1; b.lastChild.textContent = 'Tap again to delete your account'; return; }
+    try { await Api.deleteAccount(); toast('Account deleted'); you(); } catch (x) { toast(x.message); }
+  };
   $('#demo').onclick = async () => { await loadDemo(); st.tab = 'diary'; render(); };
   $('#wipe').onclick = async e => {
     const b = e.currentTarget;
@@ -475,7 +509,14 @@ async function flush(force = false) {
     st.lastProc = Date.now();
     await E.reprocess(dayStart(dayKey(Date.now() - 864e5)));
     if (st.tab === 'diary' && !document.querySelector('.sheet') && st.day === dayKey(Date.now())) diary();
+    autoSync();
   }
+}
+async function autoSync() {
+  if (!st.set.autoSync || !Api.loggedIn() || st.set.demo) return;   // the sample week never leaves the phone
+  const last = await S.get('lastSync', 0);
+  if (Date.now() - last < 10 * 60e3) return;
+  try { await Api.sync(t => tripCO2(t, settings()) * 1000); if (F.score) await pushScore(); } catch { /* retry later */ }
 }
 async function startTracking() {
   const r = await T.start(onPoint, err => toast(err === 'permission' ? 'Location permission is needed to record trips' : err === 'unsupported' ? 'Location is not available here' : 'Location error: ' + err), { distanceFilter: st.set.distanceFilter });
@@ -519,7 +560,7 @@ function onboarding() {
   document.body.appendChild(o);
   let step = 0;
   const draw = () => {
-    const dots = `<div class="steps">${[0, 1, 3].map(i => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>`;
+    const dots = `<div class="steps">${[0, 1, 2, 3].filter(i => i !== 2 || Api.enabled()).map(i => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>`;
     if (step === 0) o.innerHTML = `<div class="inner">${dots}
       <svg class="art" viewBox="0 0 320 150" aria-hidden="true"><path d="M10 120 C60 120 70 40 120 40 S170 110 210 90 S260 20 310 30" fill="none" stroke="var(--train)" stroke-width="10" stroke-linecap="round"/><path d="M10 135 C80 135 120 80 170 80 S250 130 310 110" fill="none" stroke="var(--bike)" stroke-width="10" stroke-linecap="round"/><path d="M20 60 C70 70 90 110 150 120" fill="none" stroke="var(--walk)" stroke-width="10" stroke-linecap="round" stroke-dasharray="1 18"/>${[[120, 40], [210, 90], [170, 80], [310, 30]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="11" fill="var(--bg)" stroke="var(--accent)" stroke-width="6"/>`).join('')}</svg>
       <h1>Every trip leaves a trace.</h1>
@@ -529,15 +570,19 @@ function onboarding() {
     if (step === 1) o.innerHTML = `<div class="inner">${dots}<h1>About you</h1><p>This tailors shortcuts, CO₂ figures and tips. You can change it later.</p>
       <div class="onbcard">${profileFields(st.profile)}</div>
       <button class="btn pri" id="nx">Continue</button></div>`;
+    if (step === 2) o.innerHTML = `<div class="inner">${dots}<h1>Your account</h1><p>Log in to back up your diary, sync between phones and join the leaderboard.</p>
+      <div class="onbcard">${accountCard(true)}</div>
+      <button class="btn ghost" id="nx">Skip for now</button></div>`;
     if (step === 3) o.innerHTML = `<div class="inner">${dots}<h1>Ready to go</h1>
       <div class="disclosure"><b>Location in the background.</b> ${esc(config.name)} collects location data to detect your trips automatically, even when the app is closed or not in use. A notification shows whenever recording is on, and you can pause it at any time.</div>
       <button class="btn pri" id="go">${icon('play')}Allow location and start</button>
       <button class="btn ghost" id="dm">${icon('spark')}Explore a sample week first</button></div>`;
     if (step === 1) bindProfile(o);
+    if (step === 2) bindAccount(o, () => { step = 3; draw(); });
     const nx = $('#nx', o);
     if (nx) nx.onclick = async () => {
       if (step === 1) { st.profile = readProfile(o); await S.set('profile', st.profile); applyProfile(); }
-      step += step === 1 ? 2 : 1; draw();
+      step += step === 1 && !Api.enabled() ? 2 : 1; draw();
     };
     if (step === 3) {
       $('#go', o).onclick = async () => { const r = await startTracking(); await saveSet({ onboarded: true }); o.remove(); if (!r) { await loadDemo(); toast('Location unavailable here. Showing a sample week.'); } render(); };
@@ -547,7 +592,7 @@ function onboarding() {
   draw();
 }
 
-// ---------------------------------------------------------------- profile
+// ---------------------------------------------------------------- profile & account
 const VEHICLES = [['car', 'Car'], ['ev', 'Electric car'], ['bike', 'Bike'], ['ebike', 'E-bike'], ['escooter', 'E-scooter'], ['motorbike', 'Motorbike'], ['transit', 'Transit pass']];
 function profileFields(p = {}) {
   const chips = (name, opts, sel, multi) => `<div class="chips" data-pf="${name}" data-multi="${multi ? 1 : ''}">${opts.map(([k, l, i]) => `<button type="button" class="chip" data-v="${k}" aria-pressed="${multi ? (sel || []).includes(k) : sel === k}">${i ? icon(i) : ''}${l}</button>`).join('')}</div>`;
@@ -571,6 +616,50 @@ function applyProfile() {
 }
 const anchorLabel = () => st.profile.role === 'student' ? 'School' : 'Work';
 const anchorKey = () => st.profile.role === 'student' ? 'school' : 'work';
+
+function accountCard(compact) {
+  const u = Api.me();
+  if (u) return `<div class="card acct"><div class="avatar">${esc((u.name || '?')[0].toUpperCase())}</div>
+    <div><b>${esc(u.name)}</b><div class="note" style="margin:0">${esc(u.email)}</div></div>
+    ${compact ? '' : `<div class="row2" style="flex-basis:100%;margin-top:8px"><button class="btn" id="logout">Log out</button></div>`}</div>`;
+  return `<div class="card">
+    <div class="seg" id="am" style="margin:0 0 6px"><button data-m="login" aria-pressed="true">Log in</button><button data-m="register" aria-pressed="false">New account</button></div>
+    <form id="acform" novalidate>
+      <label class="f" data-show="register">Name<input type="text" id="acname" maxlength="40" autocomplete="name"></label>
+      <label class="f">Email<input type="email" id="acmail" autocomplete="email" inputmode="email"></label>
+      <label class="f">Password (8+ characters)<input type="password" id="acpass" autocomplete="current-password"></label>
+      <button class="btn pri" id="acgo" style="width:100%">${icon('check')}<span>Log in</span></button>
+      <div class="msg" id="acmsg" role="status"></div></form></div>`;
+}
+function bindAccount(root, after) {
+  let mode = 'login';
+  const form = $('#acform', root); if (!form) {
+    const lo = $('#logout', root); if (lo) lo.onclick = async () => { await Api.logout(); toast('Logged out'); after?.(); };
+    return;
+  }
+  const show = m => {
+    mode = m; form.querySelectorAll('[data-show]').forEach(el => { el.style.display = el.dataset.show === m ? '' : 'none'; });
+    $('#acgo', root).lastChild.textContent = m === 'login' ? 'Log in' : 'Create account';
+    $('#acpass', root).autocomplete = m === 'register' ? 'new-password' : 'current-password';
+  };
+  show('login');
+  $('#am', root).onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; $('#am', root).querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); show(b.dataset.m); $('#acmsg', root).textContent = ''; };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const m = $('#acmsg', root); m.className = 'msg'; m.textContent = 'One moment…';
+    const email = $('#acmail', root).value.trim().toLowerCase(), password = $('#acpass', root).value;
+    try {
+      if (mode === 'register') await Api.register({ email, password, name: $('#acname', root).value.trim(), role: st.profile.role, vehicles: st.profile.vehicles });
+      else await Api.login(email, password);
+      toast(`Welcome, ${Api.me().name}`); after?.();
+    } catch (err) { m.className = 'msg err'; m.textContent = err.message; }
+  };
+}
+function openExternal(url) { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); }
+async function pendingCounts() {
+  const [eps, edits, pts] = await Promise.all([S.all('episodes'), S.all('edits'), S.all('points')]);
+  return { episodes: eps.filter(e => e.dirty).length, edits: edits.filter(e => !e.synced).length, points: pts.filter(p => !p.synced).length };
+}
 
 // ---------------------------------------------------------------- location helper
 async function getPos() {
@@ -631,7 +720,7 @@ async function go() {
     st.go.mode = f.mode; await setDest(f.to, f.mode);
   });
   v.querySelectorAll('[data-favdel]').forEach(b => b.onclick = async () => {
-    const l = (await favs()).filter(x => x.id !== b.dataset.favdel); await S.set('favorites', l); go();
+    const l = (await favs()).filter(x => x.id !== b.dataset.favdel); await S.set('favorites', l); Api.deleteFavorite(b.dataset.favdel).catch(() => {}); go();
   });
   bindCourier();
   if (st.go.to) setDest(st.go.to, st.go.mode, true);
@@ -689,7 +778,7 @@ async function saveFav() {
     e.preventDefault();
     const f = { id: 'f' + Date.now().toString(36), name: $('#fn', dlg).value.trim() || 'Favourite', to, mode: m, distance: Math.round(r.distance), best_s: null };
     const l = await favs(); l.unshift(f); await S.set('favorites', l);
-   
+    Api.saveFavorite({ id: f.id, name: f.name, data: f, best_s: null }).catch(() => {});
     dlg.remove(); toast('Saved to favourite routes'); go();
   };
 }
@@ -744,7 +833,7 @@ async function finishNav(ev, ov, mode) {
   let record = '';
   if (f) {
     const prev = f.best_s;
-    if (!prev || secs < prev) { f.best_s = secs; await S.set('favorites', l); record = prev ? `New high score! ${dur((prev - secs) * 1000)} faster than your best.` : 'First time on this favourite: this is your score to beat.'; }
+    if (!prev || secs < prev) { f.best_s = secs; await S.set('favorites', l); Api.saveFavorite({ id: f.id, name: f.name, data: f, best_s: secs }).catch(() => {}); record = prev ? `New high score! ${dur((prev - secs) * 1000)} faster than your best.` : 'First time on this favourite: this is your score to beat.'; }
     else record = `Your best on this route is ${dur(prev * 1000)}.`;
   }
   const pts = Score.tripPoints({ legs: [{ mode, distance: ev.metres || st.go.routes[mode]?.distance || 0 }] });
@@ -801,7 +890,7 @@ async function bindCourier() {
     sh.end = Date.now(); sh.km = m / 1000; sh.earnings = sh.deliveries.reduce((a, d) => a + (d.earn || 0), 0);
     sh.co2_kg = legCO2({ mode: sh.vehicle, distance: m }, settings());
     shiftHist.unshift(sh); await S.set('shiftHistory', shiftHist.slice(0, 100)); await S.set('shift', null);
-   
+    Api.saveShift(sh).catch(() => {});
     toast(`Shift done: ${sh.deliveries.length} deliveries, €${sh.earnings.toFixed(2)}`); bindCourier();
   };
 }
@@ -867,6 +956,13 @@ async function weekly() {
   const weeks = []; for (let k = 7; k >= 0; k--) { const ws = now - k * 7 * 864e5; weeks.push({ ws, key: Score.isoWeek(ws), ...Score.weekScore(trips, ws) }); }
   return { trips, weeks };
 }
+async function pushScore() {
+  if (st.set.demo) return null;
+  const { weeks } = await weekly(); const w = weeks[weeks.length - 1];
+  const r = await Api.postScore({ week: w.key, points: w.points, green_km: +w.green.toFixed(1) });
+  if (r) await S.set('rank', { week: w.key, ...r });
+  return r;
+}
 async function score() {
   const v = $('#view');
   const { trips, weeks } = await weekly();
@@ -876,18 +972,27 @@ async function score() {
   const shifts = await S.get('shiftHistory', []);
   const stats = { allTrips: trips.length, walkKm: sum(['walk']), bikeKm: sum(['bike', 'ebike']), railKm: sum(['train', 'metro', 'tram']), carFreeWeek: weeks.slice(0, -1).some(w => w.trips > 0 && w.carFree >= 7), confirmed: trips.filter(t => t.validated).length, best, greenShifts: shifts.filter(s => ['bike', 'ebike'].includes(s.vehicle)).length };
   const maxW = Math.max(1, ...weeks.map(w => w.points));
+  const rank = await S.get('rank', null);
   v.innerHTML = `
     <div class="hero"><div class="k">Green points this week · ${cur.key}</div>
       <div class="big">${cur.points}<small> pts</small></div>
-      <div class="delta">${cur.points >= best && cur.points > 0 ? '★ New personal high score!' : `High score: ${best} pts`}</div>
+      <div class="delta">${cur.points >= best && cur.points > 0 ? '★ New personal high score!' : `High score: ${best} pts`}${rank?.week === cur.key && rank.rank ? ` · #${rank.rank} on the leaderboard` : ''}</div>
       <div class="ring"><svg viewBox="0 0 92 92"><circle cx="46" cy="46" r="40" fill="none" stroke="currentColor" stroke-opacity=".18" stroke-width="9"/><circle cx="46" cy="46" r="40" fill="none" stroke="var(--accent)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${2 * Math.PI * 40 * Math.min(1, cur.points / Math.max(1, best))} 999" transform="rotate(-90 46 46)"/></svg><b>${Math.round(100 * Math.min(1, cur.points / Math.max(1, best)))}%</b><small>of best</small></div></div>
     <div class="kpis"><div class="kpi"><b class="acc">${Math.round(cur.green)} km</b><small>green kilometres</small></div><div class="kpi"><b>${cur.carFree}</b><small>car-free days (+20 each)</small></div></div>
     <div class="card"><b>Last 8 weeks</b><div class="bars" style="height:140px">${weeks.map(w => `<div class="col"><span style="height:${100 * w.points / maxW}%;background:${w.points === best && best > 0 ? 'var(--accent)' : 'var(--ink)'}"></span><em class="v" style="bottom:${100 * w.points / maxW}%">${w.points || ''}</em></div>`).join('')}</div>
       <div class="axis">${weeks.map(w => `<span>${w.key.slice(-3)}</span>`).join('')}</div></div>
+    ${Api.enabled() ? `<h2>Leaderboard</h2><div class="card" id="lb"><p class="note" style="margin:0">Loading…</p></div>` : ''}
     <h2>Badges <small>${Score.BADGES.filter(b => b.need(stats)).length}/${Score.BADGES.length}</small></h2>
     <div class="badges">${Score.BADGES.map(b => { const got = b.need(stats); return `<div class="badge2 ${got ? 'got' : ''}"><span>${icon(got ? 'trophy' : 'lock')}</span><b>${b.name}</b><small>${b.hint}</small></div>`; }).join('')}</div>
     <h2>How points work</h2>
     <div class="card">${[['walk', 'Walking', '10 pts/km'], ['bike', 'Cycling', '8 pts/km (e-bike 6)'], ['train', 'Bus, tram, metro, train', '5 pts/km'], ['carpool', 'Sharing a car', '2 pts/km'], ['check', 'Confirming a trip in your diary', '+5'], ['leaf', 'Car-free day', '+20']].map(([i, l, p]) => `<div class="stat"><span>${icon(MODES[i]?.icon || i)} ${l}</span><span>${p}</span></div>`).join('')}</div>`;
+  try {
+    if (Api.loggedIn()) await pushScore();
+    if (!Api.enabled()) return;
+    if (!Api.loggedIn()) { $('#lb').innerHTML = '<p class="note" style="margin:0">Log in under You to join the leaderboard.</p>'; return; }
+    const lb = await Api.leaderboard(cur.key);
+    $('#lb').innerHTML = lb.rows.length ? `<ol class="lbl2">${lb.rows.map((r, i) => `<li class="${r.me ? 'mine' : ''}"><span>${i + 1}</span><b>${esc(r.name)}</b><small>${Math.round(r.green_km)} km green</small><em>${r.points}</em></li>`).join('')}</ol>` : `<p class="note" style="margin:0">No scores yet this week. Be the first!</p>`;
+  } catch (e) { $('#lb').innerHTML = `<p class="note" style="margin:0">Leaderboard unavailable: ${esc(e.message)}</p>`; }
 }
 
 // ---------------------------------------------------------------- boot
@@ -896,6 +1001,7 @@ async function boot() {
   st.set = { ...DEF, ...(await S.get('settings', {})) };
   st.set.factors = { ...DEFAULT_FACTORS, ...st.set.factors };
   st.profile = await S.get('profile', { role: null, vehicles: [] });
+  await Api.init();
   document.documentElement.dataset.skin = st.set.skin;
   await render();
   if (!st.set.onboarded) onboarding();

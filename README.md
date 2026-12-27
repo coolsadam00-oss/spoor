@@ -1,67 +1,46 @@
 # CO2 Tracker
 
-Open-source app (Android, web preview) that records trips with GPS, detects the transport mode and shows the CO2 footprint.
-Built to be rebranded: a company changes one file and builds its own version.
-No login, no accounts and no server: all data stays on the phone.
+Android-app die met GPS je verplaatsingen volgt, het vervoersmiddel herkent en de CO₂ berekent.
+Gemaakt om aan te passen. **Made by Adam Studio, directed by Adam Cools.**
 
-## Rebrand in 3 steps
-
-1. Edit `app.config.json`.
-2. Replace the icons: put a 1024×1024 `assets/logo.png` in place and run `npx @capacitor/assets generate --android`.
-   Also replace the header logo (`logo` in `src/icons.js`).
-3. Run `npm ci && npm run build && npx cap sync android`, then build the APK.
-
-## app.config.json
-
-| Key | What it changes |
-|---|---|
-| `name` | app name in the header, notifications and on the phone |
-| `appId` | Android package id, e.g. `com.company.co2` (change before the first release) |
-| `version`, `versionCode` | APK version; raise `versionCode` for every store upload |
-| `accentColor` | brand colour |
-| `theme` | `transit`, `night`, `topo`, `riso`, `lichen` |
-| `mapStart` | map position before the first GPS fix |
-| `offsetPricePerTonne` | price used for the offset estimate |
-| `features` | extra modules: `navigate`, `food`, `courier` (needs `navigate`), `score` |
-| `emissionFactors` | kg CO2e per passenger-km |
-
-## Build the APK
-
-**GitHub:** push to `main`; the workflow `.github/workflows/android.yml` builds a debug APK and attaches it to a release.
-
-**Local:** Node 24+, JDK 21, Android SDK 37.
+## Snel starten
+Nodig: Node 24+. Voor de APK ook JDK 21 en Android SDK 37.
 
     npm ci
-    npm run build && npx cap sync android
-    cd android && ./gradlew assembleDebug
+    npm test
+    npm run preview     # dist/preview.html: de app in je browser, met voorbeeldweek
 
-A debug APK is for testing. For Google Play, sign a release build with your own key (repository secrets
-`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`).
-
-## Develop
-
-    npm test          # trip and mode detection checks
-    npm run preview   # dist/preview.html, runs in a browser with a sample week
-
-| File | Contents |
+## Aanpassen: `app.config.json`
+| Sleutel | Wat het doet |
 |---|---|
-| `src/config.js` | reads `app.config.json` |
-| `src/main.js` | screens |
-| `src/detect.js` | stop, trip and mode detection |
-| `src/co2.js` | CO2 calculation and tips |
-| `src/engine.js` | editing and reprocessing |
-| `src/store.js` | on-device storage (IndexedDB) |
-| `src/tracker.js` | background GPS |
-| `src/style.css` | design and themes |
+| `name` | naam van de app en website |
+| `appId` | Android-pakketnaam, bv. `com.jouwbedrijf.co2` (vóór de eerste release) |
+| `version`, `versionCode` | versie van de APK; `versionCode` omhoog bij elke update |
+| `accentColor`, `theme` | kleur en thema (`transit`, `night`, `topo`, `riso`, `lichen`) |
+| `apiUrl` | leeg = geen login; adres van je server = login aan ([uitleg](docs/DATABASE.md)) |
+| `features` | `navigate`, `food`, `courier` (heeft `navigate` nodig), `score` |
+| `extras` | losse toevoegingen: `weekly-goal`, `csv-export` |
+| `mapStart`, `offsetPricePerTonne`, `emissionFactors` | kaartstart, compensatieprijs, CO₂-cijfers |
+| `downloadUrl` | waar de knop op de website naartoe gaat |
 
-## Before going live
+**Iconen:** zet een 1024×1024 `assets/logo.png` klaar en voer `npx @capacitor/assets generate --android` uit.
+Het logo bovenaan staat in `src/icons.js`.
 
-- Add your own privacy policy. The app records precise location, which is personal data under the GDPR.
-- Maps, search and routing use free community services (OpenFreeMap, CARTO fallback, Photon, OpenStreetMap routing,
-  Overpass). Their terms limit heavy or commercial use; switch to a paid or self-hosted service.
-- The UI text is in English. Detection thresholds were tuned on synthetic data: test with real trips.
-- Emission factors are rounded from UK DESNZ figures; check them for your country and year.
+## APK
+- **GitHub:** elke push naar `main` bouwt een test-APK; je vindt ze bij **Releases**.
+- **Zelf:** `npm run build && npx cap sync android`, dan `cd android && ./gradlew assembleDebug`.
+- **Google Play:** voeg de repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` toe.
 
-## Licence
+## Meer
+- [Login en database](docs/DATABASE.md)
+- [Eigen functies toevoegen](docs/EIGEN-FUNCTIES.md)
+- [Website](docs/WEBSITE.md)
+- [Ideeën](docs/IDEEEN.md)
 
-MIT, see `LICENSE`.
+## Vóór je live gaat
+Schrijf een eigen privacybeleid (locatie is persoonsgegeven onder de GDPR). De kaart-, zoek- en routediensten zijn
+gratis openbare diensten met limieten. Test met echte ritten. De app zelf is in het Engels.
+
+## Licentie
+Iedereen mag de code gebruiken, aanpassen en verkopen, **zolang de creditpagina blijft staan**
+("Made by Adam Studio, directed by Adam Cools"). Zie [LICENSE](LICENSE) en [CREDITS.md](CREDITS.md).
