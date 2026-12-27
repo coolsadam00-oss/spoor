@@ -452,8 +452,8 @@ async function you() {
     </div>
     <p class="note">${esc(config.name)} stores your location history on this phone${Api.enabled() ? ' and, when you are logged in, on the server' : ' only'}. Map data © OpenStreetMap contributors.</p>`;
 
-  v.insertAdjacentHTML('beforeend', creditsCard());
   await Extras.mount('you', v, await extraCtx(you));
+  v.insertAdjacentHTML('beforeend', creditsCard());
   $('#tr').onchange = async e => { e.target.checked ? await startTracking() : await stopTracking(); you(); shellPill(); };
   $('#df').onchange = async e => { await saveSet({ distanceFilter: +e.target.value }); if (st.tracking) { await stopTracking(); await startTracking(); } };
   if ($('#perm')) $('#perm').onclick = () => T.openSettings();
